@@ -114,6 +114,55 @@ versiones se publican desde CI con [procedencia de npm](https://docs.npmjs.com/g
 
 </details>
 
+## Dos endpoints
+
+Factuarea sirve la misma API en dos direcciones MCP. Comparten credenciales, permisos, cabecera de empresa y todas las salvaguardas que se describen más abajo; solo cambia el catálogo que devuelve `tools/list`.
+
+| Endpoint                             | Catálogo                                                                      | Úsalo cuando                                                                                                                                                                                |
+| ------------------------------------ | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`https://mcp.factuarea.com`**      | El catálogo completo: más de 890 tools en 50 dominios                         | Tu cliente maneja una lista grande de tools. Es el endpoint de la tabla de [Conectar](#conectar) y del manifiesto del registro, y no cambia.                                                |
+| **`https://mcp.factuarea.com/core`** | 102 tools elegidas a mano para el trabajo diario, más [Code Mode](#code-mode) | Tu cliente rinde mejor con una lista corta de tools, o añades Factuarea desde un directorio de conectores que limita el tamaño de `tools/list`, como el directorio de conectores de Claude. |
+
+Conecta `/core` igual que el servidor completo: añade la URL como servidor MCP remoto e inicia sesión con OAuth 2.1, o envía una API key. Un token obtenido para una dirección vale en la otra. Una tool que no está entre las 102 no aparece en `tools/list`, y una llamada directa a ella responde como una tool desconocida; todo lo demás que ve tu credencial se alcanza con [Code Mode](#code-mode). La única excepción son las tools que cobran de inmediato el método de pago de la cuenta, como `create_company`: se quedan en el servidor completo y se llaman directamente.
+
+La lista de tools por dominio y los detalles de conexión: **[docs.factuarea.com/es/mcp/curated-server](https://docs.factuarea.com/es/mcp/curated-server)**.
+
+## Code Mode
+
+Code Mode permite a un agente encontrar cualquier tool del catálogo y ejecutar un pequeño script de JavaScript que encadena varias, sin cargar cientos de esquemas de tools en su contexto. Está disponible **solo en `https://mcp.factuarea.com/core`**: el servidor completo no lo publica. Usa las tools directas para lo que cubren; Code Mode sirve para lo que no cubren y para los lotes que costarían muchas llamadas.
+
+Son cinco tools de tamaño fijo:
+
+| Tool                     | Qué hace                                                                            | Qué puede llamar un script                                          |
+| ------------------------ | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `search_tools`           | Busca en el catálogo que ve tu credencial; hasta 20 resultados con firmas compactas | No aplica                                                           |
+| `describe_tool`          | Devuelve el esquema de entrada completo y la descripción de una tool                | No aplica                                                           |
+| `run_read_script`        | Ejecuta un script                                                                   | Tools de solo lectura                                               |
+| `run_write_script`       | Ejecuta un script                                                                   | Lecturas y escrituras, salvo las tools que no se pueden deshacer    |
+| `run_destructive_script` | Ejecuta un script                                                                   | Todo lo que ve tu credencial, salvo las tools que cobran al momento |
+
+Las tools que no se pueden deshacer, como emitir una factura o borrar un registro, **solo las admite `run_destructive_script`**. `run_write_script` y `run_destructive_script` publican `destructiveHint: true`, así que el cliente puede pedir a la persona que confirme antes de ejecutar un script que escribe. Las cinco tools necesitan el scope `account:read`, que una conexión OAuth obtiene de `profile.read`; una conexión que no lo tiene conserva el resto de `/core` pero no ve Code Mode.
+
+**Flujo recomendado**
+
+1. Prueba primero una tool directa.
+2. Encuentra la tool con `search_tools` y lee su esquema completo y su efecto con `describe_tool`.
+3. Busca una receta. El recurso `factuarea://code-mode/recipes` publica ocho plantillas probadas para tareas frecuentes: facturas vencidas con sus contactos, ventas mensuales por cliente, la previsión del modelo 303, una subida de precios en bloque, contactos duplicados por NIF, stock bajo, gastos sin pagar que vencen esta semana y tareas abiertas por proyecto.
+4. Lee antes de escribir: ejecuta la parte de lectura con `run_read_script`, o ensaya el script entero con un ensayo en seco.
+5. Ejecútalo de verdad con `run_write_script` o `run_destructive_script`, pasando una `idempotency_key`.
+
+**Ensayo en seco.** `run_write_script` y `run_destructive_script` aceptan `dry_run: true`. Las lecturas se ejecutan con datos reales; cualquier otra llamada no se ejecuta y se lista en un array `planned` del resultado. Un ensayo no puede llevar una `idempotency_key`.
+
+**Los mismos controles que una llamada directa.**
+
+- Cada llamada de un script pasa por los mismos controles que la misma llamada hecha directamente: scope, plan, módulo, guardrail fiscal, nivel de acceso, límite de peticiones y auditoría. La empresa es siempre la de la credencial.
+- Los argumentos se comprueban contra el esquema publicado de la tool antes de la llamada, y un campo desconocido en el primer nivel se rechaza, para que un argumento mal escrito no se ignore en silencio.
+- Un script recibe siempre un `ToolError` cuando una llamada falla. Su `code` es el código estable del error, con `message`, `rule_id` cuando un guardrail rechazó la llamada y `field` cuando un argumento tiene la culpa, para que el script decida qué hacer.
+- `idempotency_key` en `run_write_script` y `run_destructive_script` hace que un reintento devuelva el resultado guardado en lugar de ejecutar el script otra vez, así que no puede duplicar documentos.
+- El script se ejecuta en un sandbox aislado, sin red, sin ficheros y sin credenciales. Su tamaño, su memoria, su tiempo de CPU, su tiempo total y su número de llamadas a tools están limitados.
+
+Tools, argumentos, errores, recetas y límites: **[docs.factuarea.com/es/mcp/code-mode](https://docs.factuarea.com/es/mcp/code-mode)**.
+
 ## Pídele cosas como
 
 > _«Factura a Talleres Ruiz el albarán de ayer y envíaselo por email.»_
