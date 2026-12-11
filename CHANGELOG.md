@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5
+
+### Patch Changes
+
+- [#19](https://github.com/factuarea/factuarea-mcp/pull/19) [`d4b29c0`](https://github.com/factuarea/factuarea-mcp/commit/d4b29c02a6425ccf79bf95b1f84ff5ec09c9506e) Thanks [@Chelu97](https://github.com/Chelu97)! - Describe the compact /core endpoint and its Code Mode in the READMEs.
+
 ## 0.1.4
 
 ### Patch Changes
